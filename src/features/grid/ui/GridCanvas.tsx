@@ -1,9 +1,13 @@
 import { useEffect, useRef } from 'react';
 import type { CellEvent, Grid } from '../../../shared/types';
 import { regionAt } from '../../../shared/grid';
-interface Props { grid: Grid; size: number; events: CellEvent[]; disabled: boolean; onPaint: (from: number, to: number, value: number) => void }
+interface Props {
+  grid: Grid; size: number; events: CellEvent[]; disabled: boolean;
+  failureMarker?: number | null;
+  onPaint: (from: number, to: number, value: number) => void;
+}
 const colors = ['#367e89', '#d77b60', '#7472a3', '#af8d4e'];
-export function GridCanvas({ grid, size, events, disabled, onPaint }: Props) {
+export function GridCanvas({ grid, size, events, disabled, failureMarker, onPaint }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stroke = useRef<{ last: number; value: number } | null>(null);
   useEffect(() => {
@@ -30,13 +34,23 @@ export function GridCanvas({ grid, size, events, disabled, onPaint }: Props) {
         }
       }
     }
+    if (failureMarker !== undefined && failureMarker !== null) {
+      const fx = failureMarker % size;
+      const fy = Math.floor(failureMarker / size);
+      context.strokeStyle = '#c1452f';
+      context.lineWidth = 2.4;
+      context.beginPath();
+      context.roundRect(fx * step + 1.5, fy * step + 1.5, step - 3, step - 3, 5);
+      context.stroke();
+      context.lineWidth = 1;
+    }
     context.strokeStyle = '#bcc4ce';
     context.setLineDash([4, 6]);
     context.beginPath();
     context.moveTo(canvas.width / 2, 0); context.lineTo(canvas.width / 2, canvas.height);
     context.moveTo(0, canvas.height / 2); context.lineTo(canvas.width, canvas.height / 2);
     context.stroke();
-  }, [grid, size, events]);
+  }, [grid, size, events, failureMarker]);
   function locate(event: React.PointerEvent<HTMLCanvasElement>): number {
     const box = event.currentTarget.getBoundingClientRect();
     const x = Math.min(size - 1, Math.max(0, Math.floor((event.clientX - box.left) / box.width * size)));

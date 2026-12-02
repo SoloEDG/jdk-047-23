@@ -1,0 +1,12 @@
+export { ConservationPanel } from './ui/ConservationPanel';
+export { useConservation } from './ui/useConservation';
+export { useProofStore } from './ui/useProofStore';
+export type { StoredProof } from './ui/useProofStore';
+export type { ConservationController } from './ui/useConservation';
+export { WINDOWS, WINDOW_ORDER } from './lib/windows';
+export type { WindowId, WindowSpec } from './lib/windows';
+export { checkConservation, findWitness } from './lib/checker';
+export type { ConservationResult, ConservationWitness, Verdict, WeightBounds } from './lib/checker';
+export { computeLedgerFrame, domainTotal } from './lib/flux';
+export type { LedgerFrame } from './lib/flux';
+export { ruleFingerprint } from './lib/fingerprint';

@@ -8,6 +8,8 @@ import type { PatternName } from '../features/grid';
 import { MappingPanel, createAudioEngine, mapEvents } from '../features/mapping';
 import { RhythmPanel, gateNotes, stepDuration } from '../features/rhythm';
 import { RecordingPanel, appendFrame, createTake, exportPerformance, MAX_FRAMES } from '../features/recording';
+import { ConservationPanel, useConservation, useProofStore } from '../features/conservation';
+import type { ConservationWitness } from '../features/conservation';
 import { useBand } from './useBand';
 import { useArchive } from './useArchive';
 import { useTransport } from './useTransport';
@@ -15,6 +17,8 @@ import { TransportBar } from './TransportBar';
 export function App() {
   const band = useBand();
   const archive = useArchive();
+  const conservation = useConservation(band.document.rule);
+  const proofStore = useProofStore();
   const engine = useRef<ReturnType<typeof createAudioEngine> | null>(null);
   engine.current ??= createAudioEngine();
   const [sound, setSound] = useState(false);
@@ -27,6 +31,7 @@ export function App() {
   const [replaying, setReplaying] = useState(false);
   const [replayIndex, setReplayIndex] = useState(0);
   const replay = useRef<{ take: Performance; index: number; saved: { document: BandDocument; grid: Grid; generation: number } } | null>(null);
+  const [failureMarker, setFailureMarker] = useState<number | null>(null);
   const randomSeed = useRef(47);
   const soundRef = useRef(sound);
   soundRef.current = sound;
@@ -51,6 +56,9 @@ export function App() {
     band.setEvents(output.events);
     band.setNotes(notes);
     if (audible.current) engine.current?.play(notes);
+    // A proven conserved substance is checked generation by generation against
+    // the same rule and grid the band actually plays.
+    conservation.recordGeneration(input, document.size, document.rule);
     return output;
   }
   function tick(): number | null {
@@ -94,11 +102,13 @@ export function App() {
   function reset() {
     operation.current++;
     transport.stop();
+    setFailureMarker(null);
     if (replay.current) endReplay();
     else { band.updateGrid([...band.current.current.document.seed], 0); band.setEvents([]); band.setNotes([]); }
   }
   function pattern(name: PatternName) {
     transport.stop();
+    setFailureMarker(null);
     const document = band.current.current.document;
     const grid = makePattern(name, document.size, randomSeed.current++);
     band.updateDocument({ ...document, seed: [...grid] });
@@ -108,7 +118,33 @@ export function App() {
     const document = band.current.current.document;
     const grid = paintLine(band.current.current.grid, document.size, from, to, value);
     band.updateGrid(grid);
+    setFailureMarker(null);
     if (band.current.current.generation === 0) band.updateDocument({ ...document, seed: [...grid] });
+  }
+  // Load a destruction witness into the live grid. The first failing cell is
+  // marked; stepping once plays the birth/death as mapped instrument events.
+  function playWitness(witness: ConservationWitness) {
+    operation.current++;
+    transport.stop();
+    if (replay.current) endReplay();
+    const document = band.current.current.document;
+    const size = document.size;
+    const grid = new Array<number>(size * size).fill(0);
+    const offset = Math.max(1, Math.floor((size - witness.boxSize) / 2));
+    witness.cells.forEach((value, i) => {
+      const wx = i % witness.boxSize;
+      const wy = Math.floor(i / witness.boxSize);
+      grid[(offset + wy) * size + (offset + wx)] = value;
+    });
+    band.updateDocument({ ...document, seed: [...grid] });
+    band.updateGrid(grid, 0);
+    band.setEvents([]);
+    band.setNotes([]);
+    conservation.resetLedger();
+    if (witness.firstFailure) {
+      setFailureMarker((offset + witness.firstFailure.y) * size + (offset + witness.firstFailure.x));
+    } else setFailureMarker(null);
+    archive.setStatus('已载入破坏见证，单步或演奏即可看到首个破坏格与对应乐器事件。');
   }
   function beginReplay(selected: Performance) {
     transport.stop();
@@ -124,7 +160,7 @@ export function App() {
       if (!next) { audible.current = false; engine.current?.stop(); }
       else { void enableSound().then(ok => { if (soundRef.current) audible.current = ok; }); }
     }}/>
-    <div className="workspace"><GridPanel grid={band.grid} size={band.document.size} generation={band.generation} events={band.events} disabled={replaying} onPaint={paint} onPattern={pattern}/><aside><RulesPanel rule={band.document.rule} disabled={replaying} onChange={rule => band.updateDocument({ ...band.current.current.document, rule })}/><MappingPanel voices={band.document.voices} notes={band.notes} disabled={replaying} onChange={voices => band.updateDocument({ ...band.current.current.document, voices })}/></aside></div>
+    <div className="workspace"><GridPanel grid={band.grid} size={band.document.size} generation={band.generation} events={band.events} disabled={replaying} failureMarker={failureMarker} onPaint={paint} onPattern={pattern}/><aside><RulesPanel rule={band.document.rule} disabled={replaying} onChange={rule => band.updateDocument({ ...band.current.current.document, rule })}/><ConservationPanel rule={band.document.rule} controller={conservation} proofStore={proofStore} disabled={replaying} onPlayWitness={playWitness}/><MappingPanel voices={band.document.voices} notes={band.notes} disabled={replaying} onChange={voices => band.updateDocument({ ...band.current.current.document, voices })}/></aside></div>
     <RhythmPanel rhythm={band.document.rhythm} voices={band.document.voices} generation={band.generation} disabled={replaying} onChange={rhythm => band.updateDocument({ ...band.current.current.document, rhythm })}/>
     <RecordingPanel takes={archive.takes} recording={recording} frameCount={frameCount} replaying={replaying} replayIndex={replayIndex} status={archive.status} onRecord={() => {
       if (take.current) finishRecording();
